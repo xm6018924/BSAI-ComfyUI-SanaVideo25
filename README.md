@@ -95,6 +95,14 @@ ComfyUI/models/sana_video25/
 
 节点出现在 `BSAI/SanaVideo25` 分类下。**改了插件里的 `.py` 必须重启才生效**，热重载不会重导入本包。
 
+### 5) 自检（可选但建议）
+
+```bash
+python scripts/check_setup.py          # 装在 custom_nodes 里时自动推断路径
+```
+
+会逐项打印依赖版本、7 个权重文件的体积、8 个节点的输入输出签名、相对路径解析结果，缺什么直接列出来。
+
 ## 三档工作流
 
 `example_workflows/` 里三个，直接拖进 ComfyUI：

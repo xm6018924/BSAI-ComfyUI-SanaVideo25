@@ -95,6 +95,14 @@ ComfyUI/models/sana_video25/
 
 The nodes show up under `BSAI/SanaVideo25`. **Any edit to a `.py` file requires a full restart** — hot reload does not re-import this package.
 
+### 5) Self-check (optional but recommended)
+
+```bash
+python scripts/check_setup.py          # infers the ComfyUI root when installed in custom_nodes
+```
+
+It prints dependency versions, the size of all 7 weight files, the I/O signature of all 8 nodes and the resolved relative paths — anything missing is listed explicitly.
+
 ## Three example workflows
 
 Drop any of these from `example_workflows/` into ComfyUI:
