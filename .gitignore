@@ -24,6 +24,7 @@ output/
 *.mp4
 *.png
 !docs/*.png
+!docs/**/*.png
 
 # 编辑器 / 系统
 .vscode/
