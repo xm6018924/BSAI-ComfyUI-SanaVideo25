@@ -1,6 +1,6 @@
 [project]
 name = "bsai-sana-video25"
-version = "0.1.0"
+version = "0.1.1"
 description = "ComfyUI nodes for NVIDIA SANA-Video 2.5 (16B joint audio-video generation), 24GB-friendly"
 license = { text = "Apache-2.0" }
 readme = "README.md"

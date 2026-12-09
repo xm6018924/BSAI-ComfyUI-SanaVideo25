@@ -49,6 +49,8 @@ def fewstep_steps(steps) -> int:
 # --------------------------------------------------------------------------- offload
 
 _BLOCK_PATCH_FLAG = "_bsai_block_swap"
+# 这两组参数留在内存里，靠 _layer 换入；显存常驻的只有 embedding / 时间步 / 收尾层
+_BLOCK_PREFIXES = ("video.blocks.", "audio.blocks.")
 
 
 def _install_block_swap(model, device: torch.device) -> None:
@@ -62,6 +64,13 @@ def _install_block_swap(model, device: torch.device) -> None:
 
     from diffusion.model.nets.sana_video25 import SanaVideo25Model
 
+    # 类级只打一次补丁：base 与 fewstep 两套权重共用同一个 _layer。
+    # 重复包会把 swapped 套在 swapped 里，同一层被搬两次、清理两次，
+    # 异步回搬时会撞出 cudaErrorAlreadyMapped。
+    if getattr(SanaVideo25Model, _BLOCK_PATCH_FLAG, False):
+        setattr(model, _BLOCK_PATCH_FLAG, True)
+        return
+
     # _layer 在类里是 @staticmethod，属性访问会被解包成普通函数，
     # 必须从 __dict__ 里取原始 descriptor 才能拿到 __func__
     raw = SanaVideo25Model.__dict__.get("_layer")
@@ -73,10 +82,26 @@ def _install_block_swap(model, device: torch.device) -> None:
         try:
             return original(attn_res, block, audio_block, *args, **kwargs)
         finally:
-            block.to("cpu", non_blocking=True)
-            audio_block.to("cpu", non_blocking=True)
+            # 出层回搬失败多数是显存已经被吃干净（长时长 + 高分辨率）。
+            # 这里绝不能让清理异常盖掉真正的报错，否则日志里只剩一句看不懂的
+            # CUDA error；先清缓存再走一次，仍失败就记一笔继续（异常会由上层抛出）。
+            try:
+                # 回搬必须同步完成：non_blocking 的 CPU 拷贝会占着 staging buffer，
+                # 大块（每层约 0.8GB）叠十几层就把显存和 pinned 池一起吃掉
+                block.to("cpu")
+                audio_block.to("cpu")
+            except Exception as exc:  # noqa: BLE001
+                _log(f"出层回搬失败（{type(exc).__name__}: {str(exc)[:60]}），清缓存后重试一次")
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                try:
+                    block.to("cpu")
+                    audio_block.to("cpu")
+                except Exception as exc2:  # noqa: BLE001
+                    _log(f"仍失败，该层留在显存: {type(exc2).__name__}")
 
     SanaVideo25Model._layer = staticmethod(swapped)
+    setattr(SanaVideo25Model, _BLOCK_PATCH_FLAG, True)
     setattr(model, _BLOCK_PATCH_FLAG, True)
     _log("block_swap 已启用（40 组层按需进出显存）")
 
@@ -85,9 +110,14 @@ def _install_block_swap(model, device: torch.device) -> None:
 
 
 class SanaVideo25Engine:
-    """一个进程内只保留一份 16B 权重。"""
+    """一个进程内只保留一份 16B 权重，但可以同时缓存「base」和「fewstep」两套。
+
+    两套权重都常驻内存时，谁在算谁上显存：切档时把上一套的非 block 张量退回内存
+    （``park()``），否则 24GB 卡上 10s/1344×768 这种大活会因为多占几百兆直接 OOM。
+    """
 
     _cache: dict[str, "SanaVideo25Engine"] = {}
+    _active: "SanaVideo25Engine | None" = None
 
     def __init__(self, ckpt_path: str, fewstep: bool, offload: str, dtype: str = "bfloat16"):
         self.ckpt_path = ckpt_path
@@ -121,13 +151,53 @@ class SanaVideo25Engine:
             self.model.to("cpu")
             del self.model
             self.model = None
+        if SanaVideo25Engine._active is self:
+            SanaVideo25Engine._active = None
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
+    def park(self) -> None:
+        """把这一套退回内存，给另一套让出显存（权重不重新读盘）。"""
+        if self.model is None:
+            return
+        self.release_text_encoder()
+        moved = 0
+        for name, param in self.model.named_parameters():
+            if name.startswith(_BLOCK_PREFIXES):
+                continue
+            if param.device.type != "cpu":
+                param.data = param.data.to("cpu")
+                moved += 1
+        for name, buf in list(self.model.named_buffers()):
+            if name.startswith(_BLOCK_PREFIXES) or buf.device.type == "cpu":
+                continue
+            parts = name.split(".")
+            parent = self.model
+            for p in parts[:-1]:
+                parent = getattr(parent, p)
+            parent._buffers[parts[-1]] = buf.to("cpu")
+        if SanaVideo25Engine._active is self:
+            SanaVideo25Engine._active = None
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        _log(f"已让位：{moved} 个张量回内存，当前显存占用 {torch.cuda.memory_allocated()/1024**3:.2f} GB")
+
+    def _activate(self) -> None:
+        """确保当前这套在显存里、其它套已让位。"""
+        prev = SanaVideo25Engine._active
+        if prev is self:
+            return
+        if prev is not None:
+            prev.park()
+        self._place(self.model)
+        SanaVideo25Engine._active = self
+
     # ---- 权重
     def ensure_model(self):
         if self.model is not None:
+            self._activate()
             return self.model
 
         from accelerate import init_empty_weights
@@ -164,9 +234,15 @@ class SanaVideo25Engine:
         del state
         _log(f"权重装载完成: {len(expected)} 个张量, dtype={self.dtype}")
 
+        prev = SanaVideo25Engine._active
+        if prev is not None and prev is not self:
+            _log("切档：上一套权重让位回内存")
+            prev.park()
+
         self._place(model)
         model.eval().requires_grad_(False)
         self.model = model
+        SanaVideo25Engine._active = self
         return model
 
     def _place(self, model) -> None:
@@ -179,16 +255,18 @@ class SanaVideo25Engine:
         if self.offload != "block_swap":
             raise ValueError(f"未知 offload 模式: {self.offload}")
 
-        keep_cpu = ("video.blocks.", "audio.blocks.")
+        keep_cpu = _BLOCK_PREFIXES
         moved = 0
         for name, param in model.named_parameters():
             if name.startswith(keep_cpu):
                 # 34GB 全 pin 会在 Windows 上锁死内存配额，这里留在可分页内存
                 continue
+            if param.device.type == "cuda":
+                continue
             param.data = param.data.to(self.device, self.dtype, non_blocking=True)
             moved += 1
         for name, buf in list(model.named_buffers()):
-            if name.startswith(keep_cpu):
+            if name.startswith(keep_cpu) or buf.device.type == "cuda":
                 continue
             parts = name.split(".")
             parent = model
@@ -243,6 +321,9 @@ class SanaVideo25Engine:
         fps: int = 24,
         steps: int | None = None,
         seed: int = 0,
+        cfg_video: float = 6.0,
+        cfg_rescale: float = 0.7,
+        eta: float = 0.6,
         progress=None,
     ):
         from diffusion.scheduler.sana_video25_sampler import (
@@ -289,7 +370,15 @@ class SanaVideo25Engine:
                 else:
                     if null_text is None:
                         raise ValueError("base 模型需要空提示词特征做 CFG")
-                    cfg = AVSamplerConfig(steps=int(steps) if steps else AVSamplerConfig().steps)
+                    cfg = AVSamplerConfig(
+                        steps=int(steps) if steps else AVSamplerConfig().steps,
+                        video_cfg=cfg_video,
+                        video_cfg_high_noise=min(cfg_video, 3.0) if cfg_video >= 3.0 else max(1.0, cfg_video - 1.0),
+                        video_cfg_rescale=cfg_rescale,
+                        eta=eta,
+                    )
+                    _log(f"base CFG: video={cfg.video_cfg} 高噪={cfg.video_cfg_high_noise} "
+                         f"rescale={cfg.video_cfg_rescale} eta={cfg.eta} steps={cfg.steps}")
                     video, audio = sample_av(
                         model, video, audio, text, text_mask, null_text, null_mask, fps, cfg, seed
                     )

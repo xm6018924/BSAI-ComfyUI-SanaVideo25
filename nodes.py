@@ -212,6 +212,12 @@ class BSAISanaVideo25Sampler:
                 "steps": ("INT", {"default": 0, "min": 0, "max": 40,
                                   "tooltip": "0=自动（fewstep 走 8 步，base 走 30 步）。fewstep 只支持 4/8 步，填其它值会自动夹取（<=6 当 4 步，其余当 8 步），不会报错"}),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 2**31 - 1}),
+                "cfg_video": ("FLOAT", {"default": 6.0, "min": 1.0, "max": 12.0, "step": 0.1,
+                                        "tooltip": "base 档主 CFG，官方 6.0。鼓槌/手指出现重影、双影就降到 3.5~4.5；fewstep 不读这个值"}),
+                "cfg_rescale": ("FLOAT", {"default": 0.7, "min": 0.0, "max": 1.0, "step": 0.05,
+                                          "tooltip": "CFG 方差重标定，官方 0.7。提到 1.0 = 关掉重标定，低 CFG 出片对比更实"}),
+                "eta": ("FLOAT", {"default": 0.6, "min": 0.0, "max": 1.0, "step": 0.05,
+                                  "tooltip": "每步重加噪强度，官方 0.6。细长物体发虚发软就降到 0.1~0.2，0 为完全确定性"}),
             }
         }
 
@@ -220,7 +226,8 @@ class BSAISanaVideo25Sampler:
     FUNCTION = "sample"
     CATEGORY = CATEGORY
 
-    def sample(self, sana25, cond, duration, width, height, fps, steps, seed):
+    def sample(self, sana25, cond, duration, width, height, fps, steps, seed,
+               cfg_video=6.0, cfg_rescale=0.7, eta=0.6):
         engine: SanaVideo25Engine = sana25
         # fewstep 只认 4/8，先夹取，进度条按真实前向次数走，避免填 16 就报错
         n_steps = fewstep_steps(steps) if engine.fewstep else int(steps or 30)
@@ -231,6 +238,7 @@ class BSAISanaVideo25Sampler:
             cond["text"], cond["mask"], cond["null_text"], cond["null_mask"],
             duration=int(duration), height=int(height), width=int(width), fps=int(fps),
             steps=n_steps, seed=int(seed),
+            cfg_video=float(cfg_video), cfg_rescale=float(cfg_rescale), eta=float(eta),
             progress=(bar.update if bar is not None else None),
         )
         return ({"video": video, "audio": audio, "fps": int(fps),

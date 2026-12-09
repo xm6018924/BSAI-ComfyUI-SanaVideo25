@@ -148,6 +148,27 @@ Drop any of these from `example_workflows/` into ComfyUI:
 
 Reference timings (RTX 5090 Laptop 24GB / torch 2.11 cu130 / sm_120): 10s · 1344×768 takes **5m15s at 8 steps, 2m15s at 4 steps**, plus ~30s of tiled VAE decoding. At the same seed, 8 steps is visibly sharper than 4 (edges, fabric texture, neon lettering), while 4 steps looks soft and hands tend to smear — so 4 steps is for drafts only.
 
+## Killing ghosting on base 30 steps (new in v0.1.1)
+
+The upstream base preset is `video_cfg=6.0`, `video_cfg_rescale=0.7`, `eta=0.6`. On a 24GB card at 30 steps this readily produces **structural ghosting**: one hand growing two drumsticks, stick bodies blurring into mush, an orange smear over the whole hand — present from frame 0 all the way to the end. It is not a VAE tiling seam (a seam flickers for a single frame); it is CFG over-guidance in latent space, and it reproduces across seeds.
+
+So the sampler exposes the three knobs:
+
+| Parameter | Default | Effect |
+| --- | --- | --- |
+| `cfg_video` | 6.0 | Video CFG strength. Dropping to 3.5–4.5 is the single most effective anti-ghosting move |
+| `cfg_rescale` | 0.7 | CFG rescale factor. Raise to 1.0 at low CFG to keep contrast and detail |
+| `eta` | 0.6 | Per-step re-noise ratio. Lowering it (0.1–0.2) visibly reduces soft/smeared motion edges |
+
+A/B at identical prompt, seed, 640×384 / 2s / 30 steps:
+
+| Setting | Hands |
+| --- | --- |
+| Upstream `6.0 / 0.7 / 0.6` | Two forked sticks in the left hand, soft and smeared |
+| Anti-ghost `4.0 / 1.0 / 0.15` | One crisp stick per hand, sharp mallet heads, stable at frames 0/16/32 |
+
+`example_workflows/BSAI_SanaVideo25_T2AV_Base30.json` already ships with `4.0 / 1.0 / 0.15`. For an exact upstream reproduction set them back to `6.0 / 0.7 / 0.6`; a middle ground is `5.0 / 0.9 / 0.3`.
+
 ## Three-section prompt format
 
 Filling only the first section is equivalent to the upstream "fast" mode:
@@ -169,6 +190,8 @@ Upstream figures (1344×768): 45GB for 5s in full bf16, 119GB for 15s, and 19–
 
 Additionally, the text encoder and the main model are never resident together (`keep_loaded=false` frees the encoder right after encoding), and the video VAE is unloaded before audio decoding.
 
+**Tier hand-off (fixed in v0.1.1)**: base and fewstep are two full weight sets. Earlier builds kept both sets' non-block parameters resident after a tier switch (the log showed fewstep reporting "56 resident tensors / 1.2 GB", i.e. doubled), which was harmless for short clips but OOM-killed a 10s · 1344×768 job. Now only one set may sit on the GPU: loading a new tier calls `park()` on the previous one (log line: "已让位：N 个张量回内存，当前显存占用 X GB"), the switched run produces bit-identical output to a clean single-tier run, and VRAM drops back to 0.6GB.
+
 Measured peak: **6.5GB VRAM** for a single 1344×768 / 5s forward pass. Loading 2506 tensors takes 3s; safetensors is mmap-backed, so process RSS is only ~1.4GB — the 31GB checkpoint is never copied into RAM.
 
 ## Parameter cheatsheet
@@ -180,6 +203,9 @@ Measured peak: **6.5GB VRAM** for a single 1344×768 / 5s forward pass. Loading 
 | Text Encode | `max_length` | 256 for drafts, 1024 for final (max 1024) |
 | Text Encode | `keep_loaded` | Only for back-to-back runs; unloading is cheaper for a single clip |
 | AV Sampler | `steps` | `0` = auto (8 for fewstep, 30 for base). fewstep only supports 4 or 8 — other values are clamped automatically without error |
+| AV Sampler | `cfg_video` | base only. Default 6.0 (upstream); drop to 4.0 if you see ghosting |
+| AV Sampler | `cfg_rescale` | Default 0.7; use 1.0 together with low CFG |
+| AV Sampler | `eta` | Default 0.6; drop to 0.15 when hands or motion smear |
 | Video Decode | `tile_frames` | 2 on 24GB; 0 = whole clip at once (needs 40GB+) |
 | Save mp4 | `crf` | 18 default; 20 shrinks the file ~30% with no visible difference |
 
