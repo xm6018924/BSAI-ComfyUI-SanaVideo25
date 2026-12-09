@@ -16,6 +16,7 @@ Write-Output "下载器: $($aria.Source)"
 Write-Output "目标目录: $ROOT"
 
 $files = @(
+    @{ repo = "Efficient-Large-Model/SANA-Video_2.5"; path = "config.json"; dest = "config.json" },
     @{ repo = "Efficient-Large-Model/SANA-Video_2.5"; path = "checkpoints/SANA_Video_2.5_fewstep.safetensors"; dest = "checkpoints/SANA_Video_2.5_fewstep.safetensors" },
     @{ repo = "Efficient-Large-Model/SANA-Video_2.5"; path = "text_encoder/model.safetensors.index.json"; dest = "text_encoder/model.safetensors.index.json" },
     @{ repo = "Efficient-Large-Model/SANA-Video_2.5"; path = "text_encoder/model-00001-of-00002.safetensors"; dest = "text_encoder/model-00001-of-00002.safetensors" },

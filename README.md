@@ -77,19 +77,52 @@ python scripts/download_models.py --with-base # 追加 base
 
 两个脚本都不写死盘符：`fetch_direct.ps1` 用 `$PSScriptRoot` 往上推三级，`download_models.py` 用 `parents[3]`，插件目录放哪都能跑。HF 官方直连在国内基本拉不动（hf-mirror 也常被限流到 0.2MB/s 级别），卡住了就换 A 方案。
 
-### 3) 目录约定
+### 3) 权重目录结构（全量清单）
 
-节点下拉框由 `folder_paths.models_dir` 扫描生成，默认值全是相对串，换盘、改名、搬机器都不用改代码：
+节点下拉框由 `folder_paths.models_dir` 扫描生成，默认值全是相对串，换盘、改名、搬机器都不用改代码。**根目录名必须是 `sana_video25`**，下面是全部 19 个文件，一个都不能少（标 ○ 的除外）：
 
 ```
-ComfyUI/models/sana_video25/
+ComfyUI/models/sana_video25/                                  19 files / 73.26 GB
+├── config.json                                                   544 B   上游仓库的模型配置；节点不读它，留着备查
 ├── checkpoints/
-│   ├── SANA_Video_2.5_fewstep.safetensors     31.55GB  ← 必需
-│   └── SANA_Video_2.5.safetensors             31.51GB  ← 只有跑 base 30 步才要
-├── text_encoder/                              config.json + 两个 shard
-├── vae/LTX-2.5/vae/
-└── audio_vae/MiniMax-H3/audio_vae/
+│   ├── SANA_Video_2.5_fewstep.safetensors                     31.55 GB  ★必需  4·8 步蒸馏权重
+│   └── SANA_Video_2.5.safetensors                             31.51 GB  ○可选  base 30 步权重
+├── text_encoder/                                               8.28 GB  ★必需  Qwen3-VL-4B-Instruct
+│   ├── model-00001-of-00002.safetensors                        4.63 GB
+│   ├── model-00002-of-00002.safetensors                        3.64 GB
+│   ├── model.safetensors.index.json                            64.7 KB  两 shard 的键索引
+│   ├── tokenizer.json                                          7.03 MB
+│   ├── vocab.json                                              2.78 MB
+│   ├── merges.txt                                              1.67 MB
+│   ├── tokenizer_config.json                                   10.9 KB
+│   ├── chat_template.json                                       5.5 KB
+│   ├── generation_config.json                                    269 B
+│   ├── preprocessor_config.json                                  390 B
+│   └── video_preprocessor_config.json                            385 B  两个 preprocessor 缺一个，文本编码节点就报 FileNotFoundError
+├── vae/LTX-2.5/vae/                                            1.35 GB  ★必需  视频 VAE
+│   ├── diffusion_pytorch_model.safetensors                      1.35 GB
+│   └── config.json                                              1.5 KB
+└── audio_vae/MiniMax-H3/audio_vae/                             0.56 GB  ★必需  音频 VAE
+    ├── diffusion_pytorch_model.safetensors                      0.56 GB
+    └── config.json                                              2.3 KB
 ```
+
+两种装法对应的体积：
+
+| 方案 | 含哪些 | 体积 | 文件数 |
+| --- | --- | --- | --- |
+| 最小可用 | fewstep + 文本编码器 + 两条 VAE | **41.75 GB** | 18 |
+| 全量 | 再加 base 权重（跑 30 步提质） | **73.26 GB** | 19 |
+
+各目录的上游出处，手动下也照这个对应：
+
+| 本地目录 | HuggingFace 仓库 | 拉的子路径 |
+| --- | --- | --- |
+| `config.json`、`checkpoints/`、`text_encoder/` | `Efficient-Large-Model/SANA-Video_2.5` | `config.json`、`checkpoints/*`、`text_encoder/*` |
+| `vae/LTX-2.5/` | `Efficient-Large-Model/LTX-2.3-Diffusers` | `vae/*` |
+| `audio_vae/MiniMax-H3/` | `MiniMaxAI/MiniMax-H3`（**魔搭上叫 `MiniMax/MiniMax-H3`**，少个 AI 会 404） | `audio_vae/*` |
+
+魔搭直链格式：`https://www.modelscope.cn/models/<repo>/resolve/master/<path>`。`scripts/fetch_direct.ps1` 已把上表文件全部写成直链（base 要加 `-WithBase`），`scripts/download_models.py` 用 `allow_patterns` 走 HF 镜像；两者都是断点续传，重复跑不会重下已完成的文件。
 
 ### 4) 重启 ComfyUI
 

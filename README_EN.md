@@ -77,19 +77,52 @@ python scripts/download_models.py --with-base # adds the base model
 
 Neither script hardcodes a drive letter: `fetch_direct.ps1` walks up three levels from `$PSScriptRoot`, `download_models.py` uses `parents[3]`, so the plugin works wherever it is installed. Direct HuggingFace access is unreliable from mainland China (hf-mirror is frequently throttled to ~0.2MB/s) — if it stalls, use option A.
 
-### 3) Directory layout
+### 3) Weight directory layout (complete manifest)
 
-Dropdowns are populated by scanning `folder_paths.models_dir`, and all defaults are relative strings — no code changes when you move drives, rename folders or switch machines:
+Dropdowns are populated by scanning `folder_paths.models_dir`, and all defaults are relative strings — no code changes when you move drives, rename folders or switch machines. **The root folder must be named `sana_video25`.** All 19 files are listed below; everything is required except the one marked ○:
 
 ```
-ComfyUI/models/sana_video25/
+ComfyUI/models/sana_video25/                                  19 files / 73.26 GB
+├── config.json                                                   544 B   upstream model config; not read by these nodes, kept for reference
 ├── checkpoints/
-│   ├── SANA_Video_2.5_fewstep.safetensors     31.55GB  ← required
-│   └── SANA_Video_2.5.safetensors             31.51GB  ← only for base 30-step runs
-├── text_encoder/                              config.json + two shards
-├── vae/LTX-2.5/vae/
-└── audio_vae/MiniMax-H3/audio_vae/
+│   ├── SANA_Video_2.5_fewstep.safetensors                     31.55 GB  *required  4/8-step distilled
+│   └── SANA_Video_2.5.safetensors                             31.51 GB  ○optional  base model for 30 steps
+├── text_encoder/                                               8.28 GB  *required  Qwen3-VL-4B-Instruct
+│   ├── model-00001-of-00002.safetensors                        4.63 GB
+│   ├── model-00002-of-00002.safetensors                        3.64 GB
+│   ├── model.safetensors.index.json                            64.7 KB  key index for the two shards
+│   ├── tokenizer.json                                          7.03 MB
+│   ├── vocab.json                                              2.78 MB
+│   ├── merges.txt                                              1.67 MB
+│   ├── tokenizer_config.json                                   10.9 KB
+│   ├── chat_template.json                                       5.5 KB
+│   ├── generation_config.json                                    269 B
+│   ├── preprocessor_config.json                                  390 B
+│   └── video_preprocessor_config.json                            385 B  missing either preprocessor makes Text Encode raise FileNotFoundError
+├── vae/LTX-2.5/vae/                                            1.35 GB  *required  video VAE
+│   ├── diffusion_pytorch_model.safetensors                      1.35 GB
+│   └── config.json                                              1.5 KB
+└── audio_vae/MiniMax-H3/audio_vae/                             0.56 GB  *required  audio VAE
+    ├── diffusion_pytorch_model.safetensors                      0.56 GB
+    └── config.json                                              2.3 KB
 ```
+
+Two install sizes:
+
+| Setup | Contents | Size | Files |
+| --- | --- | --- | --- |
+| Minimum working set | fewstep + text encoder + both VAEs | **41.75 GB** | 18 |
+| Full | adds the base checkpoint (30-step quality runs) | **73.26 GB** | 19 |
+
+Where each folder comes from, if you prefer downloading by hand:
+
+| Local path | HuggingFace repo | Sub-path pulled |
+| --- | --- | --- |
+| `config.json`, `checkpoints/`, `text_encoder/` | `Efficient-Large-Model/SANA-Video_2.5` | `config.json`, `checkpoints/*`, `text_encoder/*` |
+| `vae/LTX-2.5/` | `Efficient-Large-Model/LTX-2.3-Diffusers` | `vae/*` |
+| `audio_vae/MiniMax-H3/` | `MiniMaxAI/MiniMax-H3` (**on ModelScope it is `MiniMax/MiniMax-H3`** — dropping the `AI` yields a 404) | `audio_vae/*` |
+
+ModelScope direct-link format: `https://www.modelscope.cn/models/<repo>/resolve/master/<path>`. `scripts/fetch_direct.ps1` already hardcodes these links (add `-WithBase` for the base checkpoint) and `scripts/download_models.py` uses HF `allow_patterns`; both resume, so re-running never re-downloads finished files.
 
 ### 4) Restart ComfyUI
 
