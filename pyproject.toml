@@ -1,0 +1,27 @@
+[project]
+name = "bsai-sana-video25"
+version = "0.1.0"
+description = "ComfyUI nodes for NVIDIA SANA-Video 2.5 (16B joint audio-video generation), 24GB-friendly"
+license = { text = "Apache-2.0" }
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.9",
+    "diffusers>=0.37.0",
+    "transformers>=4.57.3",
+    "accelerate>=1.3",
+    "safetensors>=0.4",
+    "timm>=0.6.13",
+    "einops",
+    "numpy",
+    "av>=12",
+]
+
+keywords = ["comfyui", "sana", "video", "audio", "nvidia", "text-to-video"]
+
+# 仅在发布到 Comfy Registry 时需要；本地/手动安装可忽略
+[tool.comfy]
+PublisherId = "bsai"
+DisplayName = "BSAI SANA-Video 2.5"
+Icon = ""
+requires-comfyui = ">=0.3.0"

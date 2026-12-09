@@ -1,0 +1,12 @@
+# SANA-Video 2.5 推理依赖（v43 内嵌 Python 已满足大部分，仅做版本下限声明）
+torch>=2.9
+diffusers>=0.37.0
+transformers>=4.57.3
+accelerate>=1.3
+safetensors>=0.4
+timm>=0.6.13
+einops
+numpy
+av>=12
+# 只有 SANA-WM / GDN 分支需要；SANA-Video 2.5 的混合线性注意力是纯 torch 实现
+# fla-core>=0.6.1

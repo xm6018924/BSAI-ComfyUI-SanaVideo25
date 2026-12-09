@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.venv/
+venv/
+env/
+
+# 下载日志与临时文件（aria2 -l 会写出巨型日志，别进仓库）
+*.log
+docs/download.log
+docs/base_download.log
+
+# 模型权重永不入库
+models/
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.bin
+
+# 输出
+output/
+*.mp4
+*.png
+!docs/*.png
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

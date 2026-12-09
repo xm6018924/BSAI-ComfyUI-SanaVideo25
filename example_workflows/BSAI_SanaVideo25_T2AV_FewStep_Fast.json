@@ -1,0 +1,143 @@
+{
+  "last_node_id": 7,
+  "last_link_id": 8,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "BSAISanaVideo25Loader",
+      "pos": [60, 160],
+      "size": [360, 150],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        { "name": "sana25", "type": "SANA25_MODEL", "links": [1, 3], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "BSAISanaVideo25Loader" },
+      "widgets_values": ["checkpoints/SANA_Video_2.5_fewstep.safetensors", "auto", "block_swap", "bfloat16"]
+    },
+    {
+      "id": 2,
+      "type": "BSAISanaVideo25PromptBuilder",
+      "pos": [60, 360],
+      "size": [420, 260],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        { "name": "prompt", "type": "STRING", "links": [2], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "BSAISanaVideo25PromptBuilder" },
+      "widgets_values": [
+        "[Shot 1] Live-action, cinematic, a medium shot of a young street drummer in a soaked denim jacket under a flickering neon sign, rain streaking through warm pink light, sticks blurring as they hit a plastic bucket; the camera slowly pushes in while droplets bounce off the rim.",
+        "Steady rain patters on wet asphalt, bucket hits ring out with a hollow slap, a distant car hisses through a puddle.",
+        "A tight 92 BPM breakbeat builds with a low sub bass and a single muted trumpet line."
+      ]
+    },
+    {
+      "id": 3,
+      "type": "BSAISanaVideo25TextEncode",
+      "pos": [520, 160],
+      "size": [380, 200],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        { "name": "sana25", "type": "SANA25_MODEL", "link": 1 },
+        { "name": "prompt", "type": "STRING", "link": 2, "widget": { "name": "prompt" } }
+      ],
+      "outputs": [
+        { "name": "cond", "type": "SANA25_COND", "links": [4], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "BSAISanaVideo25TextEncode" },
+      "widgets_values": ["text_encoder", "", 256, false]
+    },
+    {
+      "id": 4,
+      "type": "BSAISanaVideo25Sampler",
+      "pos": [950, 160],
+      "size": [360, 230],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        { "name": "sana25", "type": "SANA25_MODEL", "link": 3 },
+        { "name": "cond", "type": "SANA25_COND", "link": 4 }
+      ],
+      "outputs": [
+        { "name": "latents", "type": "SANA25_LATENT", "links": [5, 6], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "BSAISanaVideo25Sampler" },
+      "widgets_values": [3, 640, 384, "24", 4, 42]
+    },
+    {
+      "id": 5,
+      "type": "BSAISanaVideo25DecodeVideo",
+      "pos": [1360, 60],
+      "size": [360, 160],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        { "name": "latents", "type": "SANA25_LATENT", "link": 5 }
+      ],
+      "outputs": [
+        { "name": "frames", "type": "IMAGE", "links": [7], "slot_index": 0 },
+        { "name": "fps", "type": "INT", "links": [], "slot_index": 1 }
+      ],
+      "properties": { "Node name for S&R": "BSAISanaVideo25DecodeVideo" },
+      "widgets_values": ["vae/LTX-2.5", 2, 1]
+    },
+    {
+      "id": 6,
+      "type": "BSAISanaVideo25DecodeAudio",
+      "pos": [1360, 260],
+      "size": [360, 140],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        { "name": "latents", "type": "SANA25_LATENT", "link": 6 }
+      ],
+      "outputs": [
+        { "name": "audio", "type": "AUDIO", "links": [8], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "BSAISanaVideo25DecodeAudio" },
+      "widgets_values": ["audio_vae/MiniMax-H3", "audio_vae"]
+    },
+    {
+      "id": 7,
+      "type": "BSAISanaVideo25SaveAV",
+      "pos": [1780, 160],
+      "size": [380, 180],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        { "name": "frames", "type": "IMAGE", "link": 7 },
+        { "name": "audio", "type": "AUDIO", "link": 8 }
+      ],
+      "outputs": [
+        { "name": "video_path", "type": "STRING", "links": [], "slot_index": 0 }
+      ],
+      "properties": { "Node name for S&R": "BSAISanaVideo25SaveAV" },
+      "widgets_values": [24, "BSAI_SanaVideo25_fast", 20]
+    }
+  ],
+  "links": [
+    [1, 1, 0, 3, 0, "SANA25_MODEL"],
+    [2, 2, 0, 3, 1, "STRING"],
+    [3, 1, 0, 4, 0, "SANA25_MODEL"],
+    [4, 3, 0, 4, 1, "SANA25_COND"],
+    [5, 4, 0, 5, 0, "SANA25_LATENT"],
+    [6, 4, 0, 6, 0, "SANA25_LATENT"],
+    [7, 5, 0, 7, 0, "IMAGE"],
+    [8, 6, 0, 7, 1, "AUDIO"]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": { "ds": { "scale": 0.8, "offset": [0, 0] } },
+  "version": 0.4
+}
